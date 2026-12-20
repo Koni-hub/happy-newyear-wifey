@@ -7,15 +7,16 @@ A romantic interactive 3D lily garden made for Yana. Fireflies gather to spell o
 - Interactive 3D lily garden with a gently orbiting camera
 - Fireflies that form “For You My Wifey”
 - Live countdown to the next New Year
-- Fireworks and celebratory sound when the countdown reaches zero
+- Visual fireworks when the countdown reaches zero
 - Day/night controls, replay, and sound toggle
 
 ## Run it
 
-Open [`lily-garden/index.html`](./lily-garden/index.html) in a modern browser. The page is self-contained and works offline.
+Open [`index.html`](./index.html) in a modern browser. It works offline.
 
 To preview the countdown finale after eight seconds, open the page with `?testCountdown=8` appended to its URL, for example:
 
 ```text
-lily-garden/index.html?testCountdown=8
+index.html?testCountdown=8
 ```
+
