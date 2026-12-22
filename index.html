@@ -246,6 +246,47 @@
       #sound.is-muted .ico-vol {
         display: none;
       }
+      #sound.is-waiting {
+        animation: sound-wait 1.9s ease-in-out infinite;
+      }
+      @keyframes sound-wait {
+        0%,
+        100% {
+          border-color: var(--line);
+          box-shadow: 0 0 0 0 rgba(255, 220, 180, 0);
+        }
+        50% {
+          border-color: rgba(255, 224, 186, 0.65);
+          box-shadow:
+            0 0 0 5px rgba(255, 220, 180, 0.13),
+            0 0 18px rgba(255, 214, 166, 0.45);
+        }
+      }
+      #toggleUI .ico-eye {
+        display: none;
+      }
+      #toggleUI.is-hidden-ui .ico-eye {
+        display: block;
+      }
+      #toggleUI.is-hidden-ui .ico-eye-off {
+        display: none;
+      }
+      /* eye button: hide the whole interface for a clean view of the garden */
+      body.ui-hidden .hud-top {
+        justify-content: flex-end;
+      }
+      body.ui-hidden .hud-top .brand,
+      body.ui-hidden .controls > :not(#toggleUI),
+      body.ui-hidden .hud-bottom {
+        display: none;
+      }
+      body.ui-hidden #toggleUI {
+        opacity: 0.35;
+      }
+      body.ui-hidden #toggleUI:hover,
+      body.ui-hidden #toggleUI:focus-visible {
+        opacity: 1;
+      }
       #sound.is-muted {
         color: rgba(255, 247, 236, 0.55);
       }
@@ -712,6 +753,29 @@
         </div>
         <div class="controls">
           <button
+            id="toggleUI"
+            class="btn icon"
+            type="button"
+            aria-label="Hide interface"
+            aria-pressed="false"
+            title="Hide interface (H)"
+          >
+            <svg class="ico-eye-off" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3.2 3.2l17.6 17.6M10.6 5.4A10 10 0 0 1 12 5.3c5 0 8.6 3.9 9.6 6.7-.5 1.3-1.4 2.6-2.6 3.7M6.4 7.4C4.6 8.5 3.3 10.1 2.4 12c1 2.8 4.6 6.7 9.6 6.7 1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <svg class="ico-eye" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M2.4 12c1-2.8 4.6-6.7 9.6-6.7s8.6 3.9 9.6 6.7c-1 2.8-4.6 6.7-9.6 6.7S3.4 14.8 2.4 12Z"
+                stroke-linejoin="round"
+              />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+          <button
             id="sound"
             class="btn icon"
             type="button"
@@ -794,7 +858,7 @@
           </div>
           <div class="hint">
             Drag to look around<br />Scroll to zoom &middot; N night &middot; M
-            sound
+            sound &middot; H hide UI
           </div>
         </div>
       </div>
@@ -819,7 +883,7 @@
         <div class="new-year-message" id="newYearMessage">
           <p>My dearest Yana,</p>
           <p>
-            Ngayong sinasalubong natin ang 2027, naiisip ko ulit yung wish ko
+            Ngayong sinasalubong natin ang <span id="newYearNumber">2027</span>, naiisip ko ulit yung wish ko
             para sa’yo noong birthday mo. Hanggang ngayon, iyon pa rin ang New
             Year’s resolution ko: sana unti-unti mong makita ang sarili mo gaya
             ng pagkakita ko sa’yo. Sana makita mo kung gaano ka kabait, katatag,
@@ -40113,21 +40177,86 @@ three/build/three.module.js:
             } catch (e) {}
           }
 
+          var onBegin = null;
+
+          function beginPlay() {
+            if (started || !enabled) return;
+            started = true;
+            pluckTimer = 1.3;
+            setMaster(MASTER_LEVEL, 0.6);
+            if (onBegin) {
+              try {
+                onBegin();
+              } catch (e) {}
+            }
+          }
+
+          /* Browsers only start audio while the context is running, and they
+             only allow it after a tap, click or key press. Wait for the
+             context to really run before starting the music. */
           function unlock() {
             if (!enabled) return;
             if (!ctx && !ensure()) return;
-            if (ctx.state === "suspended") {
+            if (ctx.state === "running") {
+              beginPlay();
+              return;
+            }
+            try {
+              var p = ctx.resume();
+              if (p && p.then) {
+                p.then(
+                  function () {
+                    if (ctx && ctx.state === "running") beginPlay();
+                  },
+                  function () {},
+                );
+              }
+            } catch (e) {}
+            if (ctx.state === "running") beginPlay();
+          }
+
+          /* true only when the browser says audio may start without a gesture.
+             Checking first keeps the console free of autoplay warnings. */
+          function autoplayAllowed() {
+            try {
+              if (
+                typeof navigator.getAutoplayPolicy === "function" &&
+                navigator.getAutoplayPolicy("audiocontext") === "allowed"
+              )
+                return true;
+            } catch (e) {}
+            return false;
+          }
+
+          /* Start the sound at load only when the browser allows it without a
+             gesture. Otherwise the first tap, click or key press starts it. */
+          function autostart() {
+            if (!enabled || !autoplayAllowed()) return;
+            if (!ctx && !ensure()) return;
+            if (!ctx._lilyWired) {
+              ctx._lilyWired = true;
               try {
-                ctx.resume();
+                ctx.addEventListener("statechange", function () {
+                  if (ctx && ctx.state === "running" && enabled) beginPlay();
+                });
               } catch (e) {}
             }
-            if (!started) {
-              started = true;
-              pluckTimer = 1.3;
-              setMaster(MASTER_LEVEL, 0.6);
-            } else if (!master) {
-              setMaster(MASTER_LEVEL, 0.3);
+            if (ctx.state === "running") {
+              beginPlay();
+              return;
             }
+            try {
+              var p = ctx.resume();
+              if (p && p.then) {
+                p.then(
+                  function () {
+                    if (ctx && ctx.state === "running") beginPlay();
+                  },
+                  function () {},
+                );
+              }
+            } catch (e) {}
+            if (ctx.state === "running") beginPlay();
           }
 
           function setEnabled(on) {
@@ -40270,9 +40399,7 @@ three/build/three.module.js:
           }
 
           function sfxToggle(toNight) {
-            if (!enabled) return;
-            unlock();
-            if (!ctx) return;
+            if (!enabled || !started || !ctx || ctx.state !== "running") return;
             var t = ctx.currentTime + 0.03;
             var seq = toNight
               ? [587.33, 880.0, 1174.66]
@@ -40291,9 +40418,7 @@ three/build/three.module.js:
           }
 
           function sfxReplay() {
-            if (!enabled) return;
-            unlock();
-            if (!ctx) return;
+            if (!enabled || !started || !ctx || ctx.state !== "running") return;
             var t = ctx.currentTime + 0.03;
             whoosh(t, 1500, 280, 0.85, 0.04);
             var seq = [880.0, 739.99, 587.33];
@@ -40313,19 +40438,40 @@ three/build/three.module.js:
           }
 
           function sfxClick() {
-            if (!enabled) return;
-            unlock();
-            if (!ctx) return;
+            if (!enabled || !started || !ctx || ctx.state !== "running") return;
             playNote(1046.5, ctx.currentTime + 0.02, 0.045, 0.4, 0, 0.3);
+          }
+
+          /* one tick for each of the last ten seconds: 10, 9, 8 ... 1.
+             The bell rises a semitone per second, with a soft low pulse. */
+          function sfxCount(n) {
+            if (!enabled || !started || !ctx || !master || ctx.state !== "running")
+              return;
+            var t = ctx.currentTime + 0.02;
+            var step = Math.max(0, Math.min(9, 10 - n));
+            var f = 587.33 * Math.pow(2, step / 12);
+            playNote(f, t, 0.085, 0.6, -0.12, 0.35);
+            playNote(f * 2, t + 0.012, 0.03, 0.32, 0.12, 0.5);
+            var o = ctx.createOscillator();
+            o.type = "sine";
+            o.frequency.setValueAtTime(150, t);
+            o.frequency.exponentialRampToValueAtTime(70, t + 0.11);
+            var g = ctx.createGain();
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.085, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+            o.connect(g);
+            g.connect(master);
+            o.start(t);
+            o.stop(t + 0.2);
           }
 
           /* A firework shell: the mortar thump as it leaves the ground, then
              the recorded explosion with a quiet sub layer when it bursts. The
              boom is scheduled for the exact moment the shell bursts. */
           function sfxFireworkLaunch(flight, pan, level) {
-            if (!enabled) return;
-            unlock();
-            if (!ctx || !master || !nodes.noise) return;
+            if (!enabled || !started || !ctx || !master || !nodes.noise) return;
+            if (ctx.state !== "running") return;
             level = Math.max(
               0.3,
               Math.min(1.4, level === undefined ? 1 : level),
@@ -40502,7 +40648,8 @@ three/build/three.module.js:
           }
 
           function update(dayT, reveal, dt) {
-            if (!ctx || !started || !enabled) return;
+            if (!ctx || !started || !enabled || ctx.state !== "running")
+              return;
             var t = ctx.currentTime;
             var nightT = smooth01(0.25, 0.85, dayT);
 
@@ -40559,13 +40706,18 @@ three/build/three.module.js:
 
           return {
             unlock: unlock,
+            autostart: autostart,
             setEnabled: setEnabled,
+            set onBegin(fn) {
+              onBegin = fn;
+            },
             toggle: function () {
               return setEnabled(!enabled);
             },
             sfxToggle: sfxToggle,
             sfxReplay: sfxReplay,
             sfxClick: sfxClick,
+            sfxCount: sfxCount,
             sfxFirework: sfxFirework,
             sfxFireworkLaunch: sfxFireworkLaunch,
             update: update,
@@ -40575,6 +40727,10 @@ three/build/three.module.js:
             },
             get started() {
               return started;
+            },
+            /* true when the browser still blocks sound until a tap */
+            get needsTap() {
+              return enabled && !started && (!ctx || ctx.state !== "running");
             },
           };
         })();
@@ -42055,6 +42211,8 @@ three/build/three.module.js:
         var snapCamera = false;
 
         var toggleBtn = document.getElementById("toggle");
+        var uiBtn = document.getElementById("toggleUI");
+        var uiHidden = false;
         var toggleLabel = document.getElementById("toggleLabel");
         var replayBtn = document.getElementById("replay");
         var soundBtn = document.getElementById("sound");
@@ -42265,6 +42423,9 @@ three/build/three.module.js:
               flyGather = 0;
               setFireflyPhrase(wantText);
               syncFireflyUI();
+              /* a bell tick for each of the last ten seconds */
+              if (lastCountdownSecond <= FIREFLY_COUNT_SECS)
+                AudioKit.sfxCount(lastCountdownSecond);
             }
           }
           if (firefliesActive) {
@@ -42331,7 +42492,8 @@ three/build/three.module.js:
           }
 
           var label;
-          if (reveal > 0.55) label = "Happy New Year 2027 Wifey";
+          if (reveal > 0.55)
+            label = "Happy New Year " + newYearLabelYear() + " Wifey";
           else if (followClock) label = realClockChapter(now);
           else if (dayT < 0.18) label = "Golden hour";
           else if (dayT < 0.42) label = "Sunset";
@@ -42353,7 +42515,19 @@ three/build/three.module.js:
           var now = new Date();
           return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0).getTime();
         }
+        /* the year we are celebrating: the coming year in December, the
+           current year from January on (so the wish still reads right just
+           after midnight on New Year) */
+        function newYearLabelYear() {
+          var now = new Date();
+          return now.getMonth() === 11
+            ? now.getFullYear() + 1
+            : now.getFullYear();
+        }
         var newYearAt = nextNewYear();
+        var newYearNumberEl = document.getElementById("newYearNumber");
+        if (newYearNumberEl)
+          newYearNumberEl.textContent = String(newYearLabelYear());
         function updateCountdown() {
           var ms =
             testCountdownUntil === null
@@ -42408,13 +42582,19 @@ three/build/three.module.js:
 
         function syncSoundUI(on) {
           if (!soundBtn) return;
+          var waiting = on && AudioKit.needsTap;
           soundBtn.classList.toggle("is-muted", !on);
+          soundBtn.classList.toggle("is-waiting", waiting);
           soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
           soundBtn.setAttribute(
             "aria-label",
-            on ? "Mute sound" : "Turn sound on",
+            !on ? "Turn sound on" : waiting ? "Tap to turn on sound" : "Mute sound",
           );
-          soundBtn.title = on ? "Sound on (M)" : "Sound off (M)";
+          soundBtn.title = !on
+            ? "Sound off (M)"
+            : waiting
+              ? "Tap anywhere to turn on sound"
+              : "Sound on (M)";
         }
 
         function toggleSound() {
@@ -42447,6 +42627,24 @@ three/build/three.module.js:
           if (!fireflyOn) fireflyShowLeft = 0;
           else if (celebrationStarted) fireflyShowLeft = FIREFLY_SHOW_SECS;
           syncFireflyUI();
+          AudioKit.sfxClick();
+        }
+
+        function syncUIHidden() {
+          document.body.classList.toggle("ui-hidden", uiHidden);
+          if (!uiBtn) return;
+          uiBtn.classList.toggle("is-hidden-ui", uiHidden);
+          uiBtn.setAttribute(
+            "aria-label",
+            uiHidden ? "Show interface" : "Hide interface",
+          );
+          uiBtn.setAttribute("aria-pressed", uiHidden ? "true" : "false");
+          uiBtn.title = uiHidden ? "Show interface (H)" : "Hide interface (H)";
+        }
+
+        function toggleUI() {
+          uiHidden = !uiHidden;
+          syncUIHidden();
           AudioKit.sfxClick();
         }
 
@@ -42584,6 +42782,8 @@ three/build/three.module.js:
           if (e.key === "n" || e.key === "N") toggleTime();
           if (e.key === "r" || e.key === "R") replay();
           if (e.key === "m" || e.key === "M") toggleSound();
+          if (e.key === "h" || e.key === "H") toggleUI();
+          if (e.key === "Escape" && uiHidden) toggleUI();
         });
 
         window.addEventListener("resize", onResize);
@@ -42591,30 +42791,27 @@ three/build/three.module.js:
         toggleBtn.addEventListener("click", toggleTime);
         replayBtn.addEventListener("click", replay);
         if (soundBtn) soundBtn.addEventListener("click", toggleSound);
+        if (uiBtn) uiBtn.addEventListener("click", toggleUI);
 
         /* the first touch, click or key press wakes the soundscape
      (browsers only allow audio after a user gesture) */
-        window.addEventListener(
+        [
           "pointerdown",
-          function () {
-            AudioKit.unlock();
-          },
-          { capture: true, passive: true },
-        );
-        window.addEventListener(
-          "keydown",
-          function () {
-            AudioKit.unlock();
-          },
-          { capture: true },
-        );
-        window.addEventListener(
+          "pointerup",
+          "mousedown",
           "touchstart",
-          function () {
-            AudioKit.unlock();
-          },
-          { capture: true, passive: true },
-        );
+          "touchend",
+          "click",
+          "keydown",
+        ].forEach(function (name) {
+          window.addEventListener(
+            name,
+            function () {
+              AudioKit.unlock();
+            },
+            { capture: true, passive: true },
+          );
+        });
 
         /* ------------------------------------------------------------
      Frame loop
@@ -42622,6 +42819,7 @@ three/build/three.module.js:
         var perfTime = 0;
         var perfFrames = 0;
         var debugFreeze = false;
+        var lastAudioStarted = false;
 
         function adaptQuality(dt) {
           perfTime += dt;
@@ -42656,6 +42854,10 @@ three/build/three.module.js:
           U.uTime.value = elapsed;
           camera.updateMatrixWorld();
           updateFireflies(dt);
+          if (AudioKit.started !== lastAudioStarted) {
+            lastAudioStarted = AudioKit.started;
+            syncSoundUI(AudioKit.enabled);
+          }
           AudioKit.update(dayT, U.uReveal.value, dt);
           renderer.render(scene, camera);
           adaptQuality(dt);
@@ -42666,6 +42868,13 @@ three/build/three.module.js:
      ------------------------------------------------------------ */
         async function boot() {
           syncToggleUI(false);
+          /* when the sound begins, drop the "tap to turn on sound" hint */
+          AudioKit.onBegin = function () {
+            syncSoundUI(AudioKit.enabled);
+          };
+          /* try to start the sound right away; if the browser blocks it,
+             the first tap or click starts it */
+          AudioKit.autostart();
           syncSoundUI(AudioKit.enabled);
           poseIntro(0);
           samplePalette(0);
